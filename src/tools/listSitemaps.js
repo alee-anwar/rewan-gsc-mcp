@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { readData } from '../errors.js';
 import { resolveSite, siteUrl } from '../validate.js';
 
 const shape = {
@@ -13,7 +14,7 @@ export const listSitemaps = {
   async run(args, { client, defaultSite }) {
     const input = schema.parse(args ?? {});
     const site = resolveSite(input.site_url, defaultSite);
-    const { data } = await client.sitemaps.list({ siteUrl: site });
+    const data = readData(await client.sitemaps.list({ siteUrl: site }));
     return (data.sitemap ?? []).map((map) => ({
       path: map.path ?? null,
       type: map.type ?? null,

@@ -4,10 +4,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkCredentialsPath } from '../src/auth.js';
-import { toUserMessage } from '../src/errors.js';
+import { checkCredentialsPath, hasAncestor } from '../src/auth.js';
+import { toUserMessage, withDeadline } from '../src/errors.js';
+import { inspectUrl } from '../src/tools/inspectUrl.js';
+import { listSitemaps } from '../src/tools/listSitemaps.js';
 import { listSites } from '../src/tools/listSites.js';
+import { searchAnalytics } from '../src/tools/searchAnalytics.js';
 import { googleError, mockClient } from './helpers.js';
+
+function isLink(p) {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
 
 async function messageFromGoogle(status) {
   try {
@@ -41,6 +52,63 @@ test('Google text, emails and stack traces never leak', async () => {
   }
 });
 
+test('a refused key (OAuth error from the token endpoint) gets the key hint, not the inputs hint', () => {
+  for (const error of ['invalid_grant', 'invalid_client', 'unauthorized_client']) {
+    // Shaped like the GaxiosError google-auth-library throws when the token request fails.
+    const err = Object.assign(new Error(`${error}: Invalid JWT Signature.`), {
+      status: 400,
+      response: { status: 400, data: { error, error_description: 'robot-account@example-project.iam.gserviceaccount.com' } },
+    });
+    const msg = toUserMessage(err);
+    assert.match(msg, /^Google refused the service account key\. Fix: .*new JSON key.*clock/, error);
+    assert.doesNotMatch(msg, /iam\.gserviceaccount\.com|Invalid JWT/);
+  }
+});
+
+test('an API 400 (error is an object) still gets the inputs hint', () => {
+  const err = { status: 400, response: { status: 400, data: { error: { code: 400, message: 'bad' } } } };
+  assert.match(toUserMessage(err), /^Error 400: Google rejected the request/);
+});
+
+test('a reply that is not a JSON object is an error in every tool, not an empty result', async () => {
+  const ctx = (name, body) => ({ client: mockClient({ data: { [name]: body } }), defaultSite: 'sc-domain:example.com' });
+  const runs = [
+    ['sites.list', () => listSites, {}],
+    ['sitemaps.list', () => listSitemaps, {}],
+    ['searchanalytics.query', () => searchAnalytics, { start_date: '2026-11-01', end_date: '2026-11-30' }],
+    ['urlInspection.index.inspect', () => inspectUrl, { url: 'https://example.com/a' }],
+  ];
+  // gaxios returns the raw text when JSON parsing fails, so a cut-off body arrives as a string.
+  for (const body of ['{"rows": [ {"keys": ["x"', '', '<html>502 Bad Gateway</html>', ['x'], 42]) {
+    for (const [name, tool, args] of runs) {
+      await assert.rejects(tool().run(args, ctx(name, body)), (err) => {
+        assert.equal(toUserMessage(err), 'Google sent a reply that could not be read. Fix: try again in a few minutes.');
+        return true;
+      }, `${name} with ${JSON.stringify(body)}`);
+    }
+  }
+});
+
+test('a timed-out request says Google did not answer in time', () => {
+  // gaxios sets code TimeoutError when its per-request timeout fires.
+  const err = Object.assign(new Error('The operation was aborted due to timeout'), { code: 'TimeoutError' });
+  assert.match(toUserMessage(err), /^Google did not answer in time\. Fix: /);
+});
+
+test('withDeadline ends a call that never finishes', async () => {
+  const started = Date.now();
+  await assert.rejects(withDeadline(new Promise(() => {}), 50), (err) => {
+    assert.match(toUserMessage(err), /^Google did not answer in time/);
+    return true;
+  });
+  assert.ok(Date.now() - started < 1000);
+});
+
+test('withDeadline passes results and errors through when the call is fast', async () => {
+  assert.equal(await withDeadline(Promise.resolve('ok'), 1000), 'ok');
+  await assert.rejects(withDeadline(Promise.reject(googleError(403)), 1000), (err) => err.status === 403);
+});
+
 test('unknown and network errors get a generic message', () => {
   assert.match(toUserMessage(new Error('boom')), /^The Search Console request failed/);
   const offline = Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
@@ -51,6 +119,47 @@ test('startup refuses a key file inside the project folder', () => {
   const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const inside = path.join(projectRoot, 'package.json'); // any existing file inside the project
   assert.throws(() => checkCredentialsPath(inside), /Refusing to start/);
+});
+
+test('startup refuses a key inside the project reached through other path forms', (t) => {
+  const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const inside = path.join(projectRoot, 'package.json');
+  const forms = {
+    'relative with ..': path.relative(process.cwd(), path.join(projectRoot, 'src', '..', 'package.json')),
+    'upper case': inside.toUpperCase(),
+  };
+  if (process.platform === 'win32') {
+    forms['\\\\?\\ prefix'] = `\\\\?\\${inside}`;
+    const unc = `\\\\localhost\\${inside[0]}$${inside.slice(2)}`;
+    // The admin share is off on some machines; the form is only tried where it works.
+    if (fs.existsSync(unc)) forms['UNC admin share'] = unc;
+    else t.diagnostic('UNC admin share not reachable here, that form was skipped');
+  }
+  // A junction outside the project that points back into it. Junctions need no admin rights.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-link-'));
+  const link = path.join(dir, 'link');
+  try {
+    fs.symlinkSync(projectRoot, link, 'junction');
+    forms.junction = path.join(link, 'package.json');
+    for (const [name, p] of Object.entries(forms)) {
+      assert.throws(() => checkCredentialsPath(p), /Refusing to start/, name);
+    }
+  } finally {
+    // rmdir on a junction removes the link only. The temp folder is deleted only once the link
+    // is confirmed gone, so a recursive delete can never follow it into the project.
+    try {
+      fs.rmdirSync(link);
+    } catch {
+      // not created, or already gone
+    }
+    if (!fs.existsSync(link) && !isLink(link)) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('hasAncestor matches the folder itself by identity, not by name', () => {
+  const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  assert.equal(hasAncestor(path.join(projectRoot, 'src', 'auth.js'), projectRoot), true);
+  assert.equal(hasAncestor(path.join(os.tmpdir(), 'key.json'), projectRoot), false);
 });
 
 test('startup accepts a key file outside the project, without reading it', () => {

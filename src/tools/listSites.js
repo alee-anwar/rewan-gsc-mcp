@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { readData } from '../errors.js';
 
 const shape = {};
 const schema = z.object(shape);
@@ -9,7 +10,7 @@ export const listSites = {
   shape,
   async run(args, { client }) {
     schema.parse(args ?? {});
-    const { data } = await client.sites.list();
+    const data = readData(await client.sites.list());
     return (data.siteEntry ?? []).map((site) => ({
       site_url: site.siteUrl ?? null,
       permission: site.permissionLevel ?? null,

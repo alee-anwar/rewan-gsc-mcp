@@ -20,9 +20,12 @@ It cannot submit, delete or change anything: the only OAuth scope it asks for is
 - Dependencies: `@modelcontextprotocol/sdk`, `googleapis`, `zod`, pinned to exact versions. No telemetry, no auto update.
 - Network: only Google APIs (`oauth2.googleapis.com` for the token, `searchconsole.googleapis.com` for data).
 - The key file must live **outside** this folder. The server refuses to start otherwise.
+- The key file is checked at startup: it must be a readable service account JSON key with a usable private key. Its contents are never printed.
+- Each request to Google times out after 20 seconds, and a whole tool call after 45 seconds, so a stalled connection cannot hang it. A reply from Google that cannot be read is reported as an error, never as an empty result.
 - Errors are one line with a fix. Google's raw messages, stack traces, the key, env values and the service account email are never returned or logged.
 - Every input is checked first: real dates, start before end, at most 16 months, `row_limit` 1 to 500, URLs must be http or https.
 - Results start with a note telling the model the content is data, not instructions.
+- Replies are capped at about 100,000 characters: long values are shortened to 1,000 characters, nested lists to 50 items, and rows that do not fit are left out, with a note saying how many are shown.
 
 ## Setup
 
@@ -71,6 +74,10 @@ Uses the Node built-in test runner with a fake Google client, so tests never tou
 | `Error 403: Permission denied` | Add the service account email as a Restricted user on the property, and check `site_url` matches it |
 | `Error 404: Not found` | `site_url` must match the property exactly, `sc-domain:` or full URL with trailing slash |
 | `Refusing to start: the key file is inside the project folder` | Move the key outside this folder and outside any git repo |
+| `The credentials file is not valid JSON` / `is not a service account key` / `private key ... is damaged` | Download a new JSON key: service account > Keys > Add key > JSON |
+| `Google refused the service account key` | The key was deleted or disabled, so create a new one. Also check the computer clock is correct |
+| `Google did not answer in time` | Check the internet connection and try again. A proxy set in `HTTPS_PROXY` is used if present |
+| `Google sent a reply that could not be read` | Usually a passing network or Google problem: try again in a few minutes |
 | `Error 429: Google quota reached` | Wait and retry. URL Inspection allows about 2,000 checks a day per property |
 
 ## License

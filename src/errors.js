@@ -11,7 +11,37 @@ const HINTS = {
   429: 'Google quota reached. Fix: wait a minute and try again (URL Inspection allows about 2,000 checks a day per property).',
 };
 
+// Usually a deleted or disabled key. A wrong computer clock makes the signed token look invalid too.
+const KEY_REFUSED =
+  'Google refused the service account key. Fix: the key may have been deleted or disabled, so create a new JSON key for the service account, and check the computer clock is set correctly.';
+
 const NETWORK_CODES = new Set(['ENOTFOUND', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN']);
+
+const TOO_SLOW = 'Google did not answer in time. Fix: try again in a minute, and check the internet connection if it keeps happening.';
+
+// Google always answers with a JSON object. When the body cannot be parsed, gaxios hands back
+// the raw text instead of throwing, which would otherwise look like an empty result.
+export function readData(response) {
+  const data = response?.data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new UserError('Google sent a reply that could not be read. Fix: try again in a few minutes.');
+  }
+  return data;
+}
+
+// Caps the whole tool call, including the token request and gaxios retries, so a stalled
+// connection cannot leave the call waiting forever.
+export async function withDeadline(promise, ms) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new UserError(TOO_SLOW)), ms);
+  });
+  try {
+    return await Promise.race([promise, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 // Turns any error into one safe line. Google's own messages are never passed through,
 // because they can contain the service account email or other account details.
@@ -22,11 +52,16 @@ export function toUserMessage(err) {
   }
   if (err instanceof UserError) return err.message;
 
+  // Google's token endpoint answers with an OAuth error, where `error` is a string such as
+  // invalid_grant. API errors use an object there, so this only matches a refused key.
+  if (typeof err?.response?.data?.error === 'string') return KEY_REFUSED;
+
   const status = Number(err?.status ?? err?.response?.status ?? err?.code);
   if (HINTS[status]) return `Error ${status}: ${HINTS[status]}`;
   if (status >= 400 && status < 500) {
     return `Error ${status}: Google rejected the request. Fix: check the inputs and that the URL belongs to the property.`;
   }
+  if (err?.code === 'TimeoutError') return TOO_SLOW;
   if (NETWORK_CODES.has(err?.code)) return 'Could not reach Google. Fix: check the internet connection and try again.';
   return 'The Search Console request failed. Fix: try again in a few minutes.';
 }

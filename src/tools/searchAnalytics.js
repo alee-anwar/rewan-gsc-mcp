@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { readData } from '../errors.js';
 import { checkDateRange, dateString, resolveSite, siteUrl } from '../validate.js';
 
 const DIMENSIONS = ['query', 'page', 'country', 'device', 'date'];
@@ -63,7 +64,8 @@ export const searchAnalytics = {
     if (input.filters?.length) {
       requestBody.dimensionFilterGroups = [{ groupType: 'and', filters: input.filters }];
     }
-    const { data } = await client.searchanalytics.query({ siteUrl: site, requestBody });
-    return (data.rows ?? []).map((row) => formatRow(row, input.dimensions));
+    const data = readData(await client.searchanalytics.query({ siteUrl: site, requestBody }));
+    // Never pass on more rows than were asked for, whatever comes back.
+    return (data.rows ?? []).slice(0, input.row_limit).map((row) => formatRow(row, input.dimensions));
   },
 };

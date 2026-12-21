@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { readData } from '../errors.js';
 import { httpUrl, resolveSite, siteUrl } from '../validate.js';
 
 const shape = {
@@ -45,9 +46,11 @@ export const inspectUrl = {
   async run(args, { client, defaultSite }) {
     const input = schema.parse(args ?? {});
     const site = resolveSite(input.site_url, defaultSite);
-    const { data } = await client.urlInspection.index.inspect({
-      requestBody: { inspectionUrl: input.url, siteUrl: site },
-    });
+    const data = readData(
+      await client.urlInspection.index.inspect({
+        requestBody: { inspectionUrl: input.url, siteUrl: site },
+      }),
+    );
     return formatInspection(data.inspectionResult);
   },
 };
