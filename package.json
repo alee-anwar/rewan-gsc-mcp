@@ -14,7 +14,7 @@
     "inspect": "node scripts/inspect.js",
     "login": "node src/login.js"
   },
-  "author": "Abdul",
+  "author": "Rewan Creatives",
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
