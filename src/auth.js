@@ -42,9 +42,6 @@ export function isInProject(realFile, projectRoot = PROJECT_ROOT) {
   return isInside(realFile, realRoot) || hasAncestor(realFile, realRoot);
 }
 
-const IN_PROJECT =
-  'Refusing to start: the key file is inside the project folder, where it could be committed. Fix: move it to a folder outside any git repo.';
-
 const FILE_FOR = {
   GOOGLE_APPLICATION_CREDENTIALS: 'the service account key file',
   GSC_OAUTH_CLIENT: 'the Desktop app OAuth client JSON downloaded from Google Cloud',
@@ -66,7 +63,11 @@ export function checkCredentialsPath(keyPath, projectRoot = PROJECT_ROOT, settin
     const extra = setting === 'GSC_OAUTH_TOKEN' ? ', or run npm run login first' : '';
     throw new UserError(`The credentials file was not found. Fix: check ${setting}${extra}.`);
   }
-  if (isInProject(realKey, projectRoot)) throw new UserError(IN_PROJECT);
+  if (isInProject(realKey, projectRoot)) {
+    throw new UserError(
+      `Refusing to start: the file in ${setting} is inside the project folder, where it could be committed. Fix: move it to a folder outside any git repo.`,
+    );
+  }
   return realKey;
 }
 

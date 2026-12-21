@@ -9,7 +9,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { SCOPE, checkCredentialsPath } from './auth.js';
 import { toUserMessage } from './errors.js';
-import { checkGrantedScope, checkTokenPath, createOAuthClient, loadOAuthClient, parseCallback, saveRefreshToken } from './oauth.js';
+import { checkTokenPath, completeSignIn, createOAuthClient, loadOAuthClient, page, waitForCode } from './oauth.js';
 
 const WAIT_MS = 5 * 60_000;
 
@@ -28,37 +28,15 @@ function openBrowser(url) {
   }
 }
 
-function page(res, status, text) {
-  res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
-  res.end(text);
-}
-
-// Resolves with the code from Google's redirect, or rejects on a bad reply or after 5 minutes.
-function waitForCode(server, state) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('timeout')), WAIT_MS);
-    server.on('request', (req, res) => {
-      const { pathname } = new URL(req.url, 'http://127.0.0.1');
-      if (pathname !== '/') return page(res, 404, 'Not found.'); // for example the browser asking for a favicon
-      clearTimeout(timer);
-      try {
-        const code = parseCallback(req.url, state);
-        page(res, 200, 'Signed in. You can close this tab and go back to the terminal.');
-        resolve(code);
-      } catch (err) {
-        page(res, 400, 'Sign-in failed. Check the terminal for details.');
-        reject(err);
-      }
-    });
-  });
-}
-
 async function main() {
   const client = loadOAuthClient(checkCredentialsPath(process.env.GSC_OAUTH_CLIENT, undefined, 'GSC_OAUTH_CLIENT'));
   const tokenFile = checkTokenPath(process.env.GSC_OAUTH_TOKEN);
 
   const server = http.createServer();
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve)); // port 0: any free port
+  await new Promise((resolve, reject) => {
+    server.once('error', reject); // for example no free port
+    server.listen(0, '127.0.0.1', resolve); // port 0: any free port
+  });
   const redirectUri = `http://127.0.0.1:${server.address().port}`;
 
   try {
@@ -78,13 +56,15 @@ async function main() {
     console.error(`${url}\n`);
     openBrowser(url);
 
-    const code = await waitForCode(server, state);
-    const { tokens } = await oauth.getToken({ code, codeVerifier, redirect_uri: redirectUri });
-    if (!tokens.refresh_token) {
-      throw new Error('no_refresh_token');
+    const { code, res } = await waitForCode(server, state, WAIT_MS);
+    // The browser tab waits until here, so it shows the real result, not an early "Signed in".
+    try {
+      await completeSignIn({ oauth, code, codeVerifier, redirectUri, tokenFile });
+    } catch (err) {
+      await page(res, 400, 'Sign-in failed. Check the terminal for details.');
+      throw err;
     }
-    checkGrantedScope(tokens.scope);
-    saveRefreshToken(tokenFile, tokens.refresh_token);
+    await page(res, 200, 'Signed in. You can close this tab and go back to the terminal.');
     console.error('Signed in. Token saved to the GSC_OAUTH_TOKEN file. Keep that file private.');
   } finally {
     server.close();
@@ -93,12 +73,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  let message = toUserMessage(err);
-  if (err?.message === 'timeout') message = 'No sign-in within 5 minutes. Fix: run npm run login again.';
-  if (err?.message === 'no_refresh_token') {
-    message =
-      'Google did not send a refresh token. Fix: remove the app at myaccount.google.com/permissions, then run npm run login again.';
-  }
-  console.error(`gsc-readonly login: ${message}`);
+  console.error(`gsc-readonly login: ${toUserMessage(err, 'oauth')}`);
   process.exit(1);
 });

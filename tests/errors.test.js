@@ -32,7 +32,7 @@ async function messageFromGoogle(status) {
 test('403 explains which account needs access', async () => {
   const msg = await messageFromGoogle(403);
   assert.match(msg, /^Error 403: Permission denied/);
-  assert.match(msg, /Fix: make sure the service account, or the Google account you signed in with, is a user/);
+  assert.match(msg, /Fix: add the service account as a user/);
 });
 
 test('404 explains how to fix site_url', async () => {
@@ -52,17 +52,34 @@ test('Google text, emails and stack traces never leak', async () => {
   }
 });
 
+// Shaped like the GaxiosError google-auth-library throws when the token request fails.
+function tokenError(error) {
+  return Object.assign(new Error(`${error}: Invalid JWT Signature.`), {
+    status: 400,
+    response: { status: 400, data: { error, error_description: 'robot-account@example-project.iam.gserviceaccount.com' } },
+  });
+}
+
 test('a refused key (OAuth error from the token endpoint) gets the key hint, not the inputs hint', () => {
   for (const error of ['invalid_grant', 'invalid_client', 'unauthorized_client']) {
-    // Shaped like the GaxiosError google-auth-library throws when the token request fails.
-    const err = Object.assign(new Error(`${error}: Invalid JWT Signature.`), {
-      status: 400,
-      response: { status: 400, data: { error, error_description: 'robot-account@example-project.iam.gserviceaccount.com' } },
-    });
-    const msg = toUserMessage(err);
-    assert.match(msg, /^Google refused the service account key or sign-in\. Fix: .*new JSON key.*npm run login.*clock/, error);
-    assert.doesNotMatch(msg, /iam\.gserviceaccount\.com|Invalid JWT/);
+    const msg = toUserMessage(tokenError(error));
+    assert.match(msg, /^Google refused the service account key\. Fix: .*new JSON key.*clock/, error);
+    assert.doesNotMatch(msg, /npm run login|iam\.gserviceaccount\.com|Invalid JWT/);
   }
+});
+
+test('with your own sign-in, messages give only the sign-in fix', () => {
+  const refused = toUserMessage(tokenError('invalid_grant'), 'oauth');
+  assert.match(refused, /^Google refused the sign-in\. Fix: run npm run login again .*7 days.*clock/);
+  assert.doesNotMatch(refused, /service account|JSON key|iam\.gserviceaccount\.com/);
+
+  const client = toUserMessage(tokenError('invalid_client'), 'oauth');
+  assert.match(client, /^Google does not recognise the OAuth client\. Fix: .*download the Desktop app client JSON again/);
+
+  assert.match(toUserMessage({ status: 403 }, 'oauth'), /^Error 403: .*sign in with a Google account that is a user of the property/);
+  assert.doesNotMatch(toUserMessage({ status: 403 }, 'oauth'), /service account/);
+  assert.match(toUserMessage({ status: 401 }, 'oauth'), /^Error 401: .*npm run login/);
+  assert.match(toUserMessage({ status: 404 }, 'oauth'), /^Error 404: Not found/, 'mode-free hints still apply');
 });
 
 test('an API 400 (error is an object) still gets the inputs hint', () => {

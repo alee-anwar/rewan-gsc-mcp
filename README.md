@@ -18,7 +18,7 @@ It cannot submit, delete or change anything: the only OAuth scope it asks for is
 ## Safety
 
 - Dependencies: `@modelcontextprotocol/sdk`, `googleapis`, `zod`, pinned to exact versions. No telemetry, no auto update.
-- Network: only Google APIs (`oauth2.googleapis.com` for the token, `searchconsole.googleapis.com` for data).
+- Network: only Google APIs (`oauth2.googleapis.com` for the token, `searchconsole.googleapis.com` for data). With option B, `npm run login` also opens Google's sign-in page in your browser and, for those few minutes, a small page on `127.0.0.1` (this computer only) that receives Google's reply. The server itself opens no page.
 - The key file (or the OAuth client and token files, option B) must live **outside** this folder. The server refuses to start otherwise.
 - The key file is checked at startup: it must be a readable service account JSON key with a usable private key. Its contents are never printed.
 - Each request to Google times out after 20 seconds, and a whole tool call after 45 seconds, so a stalled connection cannot hang it. A reply from Google that cannot be read is reported as an error, never as an empty result.
@@ -81,7 +81,7 @@ $env:GSC_SITE_URL = "sc-domain:example.com"
 npm run inspect
 ```
 
-The inspector is downloaded by `npx` at a pinned version the first time. It is a developer tool, not a dependency of the server. Note that it remembers the values passed to it (the key path and the site, not the key itself) in your OS keychain.
+The inspector is downloaded by `npx` at a pinned version the first time. It is a developer tool, not a dependency of the server. Note that it remembers the values passed to it in your OS keychain: the file paths (key, OAuth client and token) and the site, not the contents of those files.
 
 ## Tests
 
@@ -97,9 +97,12 @@ Uses the Node built-in test runner with a fake Google client, so tests never tou
 |---|---|
 | `Error 403: Permission denied` | Add the service account email as a Restricted user on the property, and check `site_url` matches it |
 | `Error 404: Not found` | `site_url` must match the property exactly, `sc-domain:` or full URL with trailing slash |
-| `Refusing to start: the key file is inside the project folder` | Move the key outside this folder and outside any git repo |
+| `Refusing to start: the file in ... is inside the project folder` | Move that file (key, OAuth client or token) outside this folder and outside any git repo |
 | `The credentials file is not valid JSON` / `is not a service account key` / `private key ... is damaged` | Download a new JSON key: service account > Keys > Add key > JSON |
-| `Google refused the service account key or sign-in` | Service account: the key was deleted or disabled, so create a new one. Sign-in: run `npm run login` again. Also check the computer clock is correct |
+| `Google refused the service account key` | The key was deleted or disabled, so create a new one. Also check the computer clock is correct |
+| `Google refused the sign-in` | Run `npm run login` again. While the app is in Testing, a sign-in ends after 7 days. Also check the computer clock is correct |
+| `Google does not recognise the OAuth client` | Download the Desktop app client JSON again (or create a new client), save it as the `GSC_OAUTH_CLIENT` file, then run `npm run login` |
+| Browser says `Sign-in failed` | The reason is in the terminal. If the browser says `does not belong to the current sign-in`, use the link printed in the terminal |
 | `is not a Desktop app OAuth client` | Create the client as type Desktop app, not Web application |
 | `Google did not send a refresh token` | Remove the app at myaccount.google.com/permissions, then run `npm run login` again |
 | `Google did not answer in time` | Check the internet connection and try again. A proxy set in `HTTPS_PROXY` is used if present |

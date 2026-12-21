@@ -88,7 +88,10 @@ test('token path: refused inside the project, accepted outside, missing folder n
 test('startup messages name the OAuth setting that is wrong', () => {
   assert.throws(() => checkCredentialsPath(undefined, undefined, 'GSC_OAUTH_CLIENT'), /GSC_OAUTH_CLIENT is not set/);
   assert.throws(() => checkCredentialsPath(path.join(dir, 'missing.json'), undefined, 'GSC_OAUTH_TOKEN'), /check GSC_OAUTH_TOKEN/);
-  assert.throws(() => checkCredentialsPath(path.join(projectRoot, 'package.json'), undefined, 'GSC_OAUTH_CLIENT'), /Refusing to start/);
+  assert.throws(
+    () => checkCredentialsPath(path.join(projectRoot, 'package.json'), undefined, 'GSC_OAUTH_CLIENT'),
+    /Refusing to start: the file in GSC_OAUTH_CLIENT is inside the project folder/,
+  );
 });
 
 test('parseCallback returns the code only when the state matches', () => {

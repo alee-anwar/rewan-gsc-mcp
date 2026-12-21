@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { checkCredentialsPath, createSearchConsole, loadServiceAccount } from './auth.js';
+import { createClient } from './client.js';
 import { toUserMessage, withDeadline } from './errors.js';
-import { createOAuthSearchConsole, loadOAuthClient, loadRefreshToken } from './oauth.js';
 import { formatReply } from './output.js';
 import { inspectUrl } from './tools/inspectUrl.js';
 import { listSitemaps } from './tools/listSitemaps.js';
@@ -21,22 +20,11 @@ function fail(message) {
   process.exit(1);
 }
 
-// Two ways in: your own Google sign-in (when GSC_OAUTH_TOKEN is set, see login.js),
-// or a service account key (GOOGLE_APPLICATION_CREDENTIALS). Both files must live outside the project.
-function createClient() {
-  const env = process.env;
-  if (env.GSC_OAUTH_TOKEN) {
-    const client = loadOAuthClient(checkCredentialsPath(env.GSC_OAUTH_CLIENT, undefined, 'GSC_OAUTH_CLIENT'));
-    const tokenFile = checkCredentialsPath(env.GSC_OAUTH_TOKEN, undefined, 'GSC_OAUTH_TOKEN');
-    return createOAuthSearchConsole(client, loadRefreshToken(tokenFile));
-  }
-  return createSearchConsole(loadServiceAccount(checkCredentialsPath(env.GOOGLE_APPLICATION_CREDENTIALS)));
-}
-
 async function main() {
   let client;
+  let mode;
   try {
-    client = createClient();
+    ({ client, mode } = createClient()); // service account or your own sign-in, see client.js
   } catch (err) {
     fail(toUserMessage(err));
   }
@@ -58,7 +46,7 @@ async function main() {
           // Page titles, queries and URLs come from the open web: formatReply labels them as data and caps the size.
           return { content: [{ type: 'text', text: formatReply(data) }] };
         } catch (err) {
-          return { isError: true, content: [{ type: 'text', text: toUserMessage(err) }] };
+          return { isError: true, content: [{ type: 'text', text: toUserMessage(err, mode) }] };
         }
       },
     );

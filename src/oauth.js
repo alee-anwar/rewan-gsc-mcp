@@ -79,18 +79,35 @@ export function checkTokenPath(tokenPath, projectRoot = PROJECT_ROOT) {
 }
 
 export function saveRefreshToken(file, refreshToken) {
+  // A link at this path could point into a git repo, and writing would follow it. So only a plain
+  // file is replaced, and it is removed first: the new file is then always created fresh.
+  let existing;
+  try {
+    existing = fs.lstatSync(file);
+  } catch {
+    // Nothing there yet, which is the usual case.
+  }
+  if (existing && !existing.isFile()) {
+    throw new UserError('GSC_OAUTH_TOKEN points at a link or a folder, not a file. Fix: set it to a plain file path in your keys folder.');
+  }
+  if (existing) fs.rmSync(file);
   const data = { type: TOKEN_TYPE, scope: SCOPE, refresh_token: refreshToken, created: new Date().toISOString() };
   // 0o600: only your user can read it (on Windows the folder permissions do this job).
-  fs.writeFileSync(file, JSON.stringify(data, null, 2), { mode: 0o600 });
+  // 'wx' refuses to write if something appeared at the path in the meantime.
+  fs.writeFileSync(file, JSON.stringify(data, null, 2), { mode: 0o600, flag: 'wx' });
+}
+
+// True when the reply carries the random state we sent, which proves it belongs to this login.
+export function stateMatches(url, expectedState) {
+  const state = Buffer.from(new URL(url, 'http://127.0.0.1').searchParams.get('state') ?? '');
+  const expected = Buffer.from(expectedState);
+  return state.length === expected.length && crypto.timingSafeEqual(state, expected);
 }
 
 // Reads the code from Google's redirect, for example /?state=...&code=...
-// The state must match the random value we sent, which proves the reply belongs to this login.
 export function parseCallback(url, expectedState) {
   const params = new URL(url, 'http://127.0.0.1').searchParams;
-  const state = Buffer.from(params.get('state') ?? '');
-  const expected = Buffer.from(expectedState);
-  if (state.length !== expected.length || !crypto.timingSafeEqual(state, expected)) {
+  if (!stateMatches(url, expectedState)) {
     throw new UserError('The sign-in reply did not match this login. Fix: run npm run login again.');
   }
   if (params.get('error') === 'access_denied') {
@@ -101,6 +118,61 @@ export function parseCallback(url, expectedState) {
     throw new UserError('Google did not complete the sign-in. Fix: run npm run login again.');
   }
   return code;
+}
+
+// Plain text page for the browser tab that Google sends back to us. Resolves once it is sent,
+// so the login can wait for that before closing the connection.
+export function page(res, status, text) {
+  return new Promise((resolve) => {
+    res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(text, resolve);
+  });
+}
+
+// Waits on the local sign-in page for Google's reply. Resolves with the code and the browser's
+// open response (`res`), so the browser is only told "Signed in" once the sign-in has really
+// finished. A reply without our state, such as a reload or a request from another program, is
+// turned away and the wait goes on. Rejects when the user cancels or after `waitMs`.
+export function waitForCode(server, state, waitMs) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = () => {
+      done = true;
+      clearTimeout(timer);
+    };
+    const timer = setTimeout(() => {
+      done = true;
+      reject(new UserError('No sign-in arrived in time. Fix: run npm run login again and finish signing in within a few minutes.'));
+    }, waitMs);
+
+    server.on('request', (req, res) => {
+      const { pathname } = new URL(req.url, 'http://127.0.0.1');
+      if (pathname !== '/') return page(res, 404, 'Not found.'); // for example the browser asking for a favicon
+      if (done) return page(res, 400, 'This sign-in has already finished. Check the terminal.');
+      if (!stateMatches(req.url, state)) {
+        return page(res, 400, 'This page does not belong to the current sign-in. Use the link printed in the terminal.');
+      }
+      finish();
+      try {
+        resolve({ code: parseCallback(req.url, state), res });
+      } catch (err) {
+        page(res, 400, 'Sign-in failed. Check the terminal for details.');
+        reject(err);
+      }
+    });
+  });
+}
+
+// Swaps the code for tokens and keeps only a refresh token with exactly the read-only scope.
+export async function completeSignIn({ oauth, code, codeVerifier, redirectUri, tokenFile }) {
+  const { tokens } = await oauth.getToken({ code, codeVerifier, redirect_uri: redirectUri });
+  if (!tokens.refresh_token) {
+    throw new UserError(
+      'Google did not send a refresh token. Fix: remove the app at myaccount.google.com/permissions, then run npm run login again.',
+    );
+  }
+  checkGrantedScope(tokens.scope);
+  saveRefreshToken(tokenFile, tokens.refresh_token);
 }
 
 // Same request settings as the service account client (timeouts, no endless retries).
