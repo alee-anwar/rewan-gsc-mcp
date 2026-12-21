@@ -1,0 +1,23 @@
+{
+  "name": "rewan-gsc-mcp",
+  "version": "1.0.0",
+  "description": "Read-only Google Search Console MCP server (stdio).",
+  "type": "module",
+  "main": "src/index.js",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test",
+    "inspect": "node scripts/inspect.js"
+  },
+  "author": "Abdul",
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "googleapis": "191.0.0",
+    "zod": "4.6.7"
+  }
+}

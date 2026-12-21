@@ -1,0 +1,9 @@
+node_modules/
+
+# Service account keys and any other JSON. The two npm files are the only JSON allowed in.
+*.json
+!package.json
+!package-lock.json
+
+# Env files of any kind
+.env*
