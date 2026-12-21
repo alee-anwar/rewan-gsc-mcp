@@ -5,15 +5,16 @@ export class UserError extends Error {}
 
 // One line per status, each ending in a fix the user can act on.
 const HINTS = {
-  401: 'Google could not authenticate the service account. Fix: check the key file is valid and the key has not been deleted.',
-  403: 'Permission denied for this property. Fix: add the service account as a Restricted user in Search Console > Settings > Users and permissions, and check site_url matches the property.',
+  401: 'Google could not authenticate. Fix: with a service account, check the key has not been deleted; with your own sign-in, run npm run login again.',
+  403: 'Permission denied for this property. Fix: make sure the service account, or the Google account you signed in with, is a user in Search Console > Settings > Users and permissions, and check site_url matches the property.',
   404: 'Not found. Fix: check site_url matches the property exactly, for example sc-domain:example.com or https://example.com/.',
   429: 'Google quota reached. Fix: wait a minute and try again (URL Inspection allows about 2,000 checks a day per property).',
 };
 
-// Usually a deleted or disabled key. A wrong computer clock makes the signed token look invalid too.
+// Usually a deleted or disabled key, or a sign-in that expired or was removed.
+// A wrong computer clock makes the signed token look invalid too.
 const KEY_REFUSED =
-  'Google refused the service account key. Fix: the key may have been deleted or disabled, so create a new JSON key for the service account, and check the computer clock is set correctly.';
+  'Google refused the service account key or sign-in. Fix: with a service account, create a new JSON key for it; with your own sign-in, run npm run login again (sign-ins expire after 7 days while the app is in Testing). Also check the computer clock is set correctly.';
 
 const NETWORK_CODES = new Set(['ENOTFOUND', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN']);
 

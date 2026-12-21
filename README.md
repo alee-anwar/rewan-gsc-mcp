@@ -8,7 +8,7 @@ Four tools, all read only:
 
 | Tool | What it returns |
 |---|---|
-| `list_sites` | Properties the service account can read, with its permission level |
+| `list_sites` | Properties the server can read, with the permission level |
 | `search_analytics` | Clicks, impressions, CTR (percent, 2 decimals) and position (1 decimal), grouped by query, page, country, device or date, with optional filters |
 | `inspect_url` | Index status, coverage, last crawl, Google and user canonical, mobile usability and rich results verdicts when present |
 | `list_sitemaps` | Sitemaps with last submitted and downloaded times, errors and warnings |
@@ -19,7 +19,7 @@ It cannot submit, delete or change anything: the only OAuth scope it asks for is
 
 - Dependencies: `@modelcontextprotocol/sdk`, `googleapis`, `zod`, pinned to exact versions. No telemetry, no auto update.
 - Network: only Google APIs (`oauth2.googleapis.com` for the token, `searchconsole.googleapis.com` for data).
-- The key file must live **outside** this folder. The server refuses to start otherwise.
+- The key file (or the OAuth client and token files, option B) must live **outside** this folder. The server refuses to start otherwise.
 - The key file is checked at startup: it must be a readable service account JSON key with a usable private key. Its contents are never printed.
 - Each request to Google times out after 20 seconds, and a whole tool call after 45 seconds, so a stalled connection cannot hang it. A reply from Google that cannot be read is reported as an error, never as an empty result.
 - Errors are one line with a fix. Google's raw messages, stack traces, the key, env values and the service account email are never returned or logged.
@@ -46,6 +46,30 @@ Needs Node 20 or newer.
    claude mcp add gsc-readonly -e GOOGLE_APPLICATION_CREDENTIALS=<path> -e GSC_SITE_URL=<site> -- node D:\Github\rewan-gsc-mcp\src\index.js
    ```
    `<site>` is the property exactly as Search Console shows it: `sc-domain:example.com` for a domain property, or `https://example.com/` (with the trailing slash) for a URL prefix property. Every tool also takes an optional `site_url` that overrides it.
+
+## Option B: sign in with your own Google account
+
+Use this when Search Console will not add the service account ("Failed to add user: email not found", a known Google bug for newer service accounts). The server then reads Search Console as you, still with the read-only scope only.
+
+1. **Branding.** In the same Google Cloud project: Google Auth Platform > Branding. Set an app name (for example `gsc-readonly`) and your email. Nothing else is needed.
+2. **Audience.** Choose **External**, then click **Publish app** so the status is **In production**. In Testing, Google ends the sign-in after 7 days. The app stays unverified, which is fine for your own use: during sign-in Google shows a warning, click Advanced > Go to gsc-readonly.
+3. **Data access.** Add scopes > `https://www.googleapis.com/auth/webmasters.readonly`. Add nothing else.
+4. **Client.** Clients > Create client > Application type **Desktop app**. Download the JSON to the keys folder, for example `C:\Users\<you>\keys\gsc-oauth-client.json`. Treat it like a password.
+5. **Sign in once.** The token file must also be outside this folder:
+   ```
+   $env:GSC_OAUTH_CLIENT = "C:\Users\<you>\keys\gsc-oauth-client.json"
+   $env:GSC_OAUTH_TOKEN = "C:\Users\<you>\keys\gsc-oauth-token.json"
+   npm run login
+   ```
+   Your browser opens Google's sign-in. Pick the account that owns the Search Console property and click Allow. The terminal says "Signed in" and the token is saved. The link is also printed, in case the browser does not open.
+6. **Register it with Claude Code.**
+   ```
+   claude mcp add gsc-readonly -e GSC_OAUTH_CLIENT=<client path> -e GSC_OAUTH_TOKEN=<token path> -e GSC_SITE_URL=<site> -- node D:\Github\rewan-gsc-mcp\src\index.js
+   ```
+
+When `GSC_OAUTH_TOKEN` is set, the server uses the sign-in and ignores `GOOGLE_APPLICATION_CREDENTIALS`. To revoke access at any time, remove the app at myaccount.google.com/permissions and delete the token file.
+
+How the sign-in stays safe: Google's reply goes to a temporary page on `127.0.0.1` (this computer only), checked with a random state value and PKCE. Only a refresh token is saved, and the server refuses a token with any scope other than `webmasters.readonly`.
 
 ## Try it by hand
 
@@ -75,7 +99,9 @@ Uses the Node built-in test runner with a fake Google client, so tests never tou
 | `Error 404: Not found` | `site_url` must match the property exactly, `sc-domain:` or full URL with trailing slash |
 | `Refusing to start: the key file is inside the project folder` | Move the key outside this folder and outside any git repo |
 | `The credentials file is not valid JSON` / `is not a service account key` / `private key ... is damaged` | Download a new JSON key: service account > Keys > Add key > JSON |
-| `Google refused the service account key` | The key was deleted or disabled, so create a new one. Also check the computer clock is correct |
+| `Google refused the service account key or sign-in` | Service account: the key was deleted or disabled, so create a new one. Sign-in: run `npm run login` again. Also check the computer clock is correct |
+| `is not a Desktop app OAuth client` | Create the client as type Desktop app, not Web application |
+| `Google did not send a refresh token` | Remove the app at myaccount.google.com/permissions, then run `npm run login` again |
 | `Google did not answer in time` | Check the internet connection and try again. A proxy set in `HTTPS_PROXY` is used if present |
 | `Google sent a reply that could not be read` | Usually a passing network or Google problem: try again in a few minutes |
 | `Error 429: Google quota reached` | Wait and retry. URL Inspection allows about 2,000 checks a day per property |

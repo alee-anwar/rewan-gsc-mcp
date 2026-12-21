@@ -6,7 +6,7 @@ const schema = z.object(shape);
 
 export const listSites = {
   name: 'list_sites',
-  description: 'List the Search Console properties the service account can read, with its permission level on each.',
+  description: 'List the Search Console properties this server can read (as the service account or the signed-in Google account), with the permission level on each.',
   shape,
   async run(args, { client }) {
     schema.parse(args ?? {});

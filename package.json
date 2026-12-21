@@ -11,7 +11,8 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test",
-    "inspect": "node scripts/inspect.js"
+    "inspect": "node scripts/inspect.js",
+    "login": "node src/login.js"
   },
   "author": "Abdul",
   "license": "MIT",

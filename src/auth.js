@@ -11,7 +11,7 @@ export const SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly';
 // gaxios has no timeout by default, so a stalled connection would never end.
 export const REQUEST_TIMEOUT_MS = 20_000;
 
-const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export function isInside(child, parent) {
   // Windows paths are case insensitive, so C:\Keys and c:\keys are the same folder.
@@ -36,10 +36,26 @@ export function hasAncestor(file, folder) {
   }
 }
 
+// True when the file (real path) sits anywhere under the project folder.
+export function isInProject(realFile, projectRoot = PROJECT_ROOT) {
+  const realRoot = fs.realpathSync.native(projectRoot);
+  return isInside(realFile, realRoot) || hasAncestor(realFile, realRoot);
+}
+
+const IN_PROJECT =
+  'Refusing to start: the key file is inside the project folder, where it could be committed. Fix: move it to a folder outside any git repo.';
+
+const FILE_FOR = {
+  GOOGLE_APPLICATION_CREDENTIALS: 'the service account key file',
+  GSC_OAUTH_CLIENT: 'the Desktop app OAuth client JSON downloaded from Google Cloud',
+  GSC_OAUTH_TOKEN: 'the token file saved by npm run login',
+};
+
 // Runs before the server starts. Messages never include the path itself.
-export function checkCredentialsPath(keyPath, projectRoot = PROJECT_ROOT) {
+// `setting` is the environment variable name, so the message names whichever one is wrong.
+export function checkCredentialsPath(keyPath, projectRoot = PROJECT_ROOT, setting = 'GOOGLE_APPLICATION_CREDENTIALS') {
   if (!keyPath) {
-    throw new UserError('GOOGLE_APPLICATION_CREDENTIALS is not set. Fix: point it at the service account key file.');
+    throw new UserError(`${setting} is not set. Fix: point it at ${FILE_FOR[setting] ?? 'the right file'}.`);
   }
   let realKey;
   try {
@@ -47,14 +63,10 @@ export function checkCredentialsPath(keyPath, projectRoot = PROJECT_ROOT) {
     // and \\?\ prefixes, so none of them can hide a key that lives in the project.
     realKey = fs.realpathSync.native(path.resolve(keyPath));
   } catch {
-    throw new UserError('The credentials file was not found. Fix: check GOOGLE_APPLICATION_CREDENTIALS.');
+    const extra = setting === 'GSC_OAUTH_TOKEN' ? ', or run npm run login first' : '';
+    throw new UserError(`The credentials file was not found. Fix: check ${setting}${extra}.`);
   }
-  const realRoot = fs.realpathSync.native(projectRoot);
-  if (isInside(realKey, realRoot) || hasAncestor(realKey, realRoot)) {
-    throw new UserError(
-      'Refusing to start: the key file is inside the project folder, where it could be committed. Fix: move it to a folder outside any git repo.',
-    );
-  }
+  if (isInProject(realKey, projectRoot)) throw new UserError(IN_PROJECT);
   return realKey;
 }
 
@@ -101,7 +113,7 @@ export function loadServiceAccount(keyFile) {
 // most 20 seconds each, which fits inside the 45-second limit on a tool call (index.js). Otherwise
 // an abandoned token request would keep retrying in the background and fail the next call too.
 // Replies such as 429 and 5xx are still retried, waiting at most 5 seconds between tries.
-const TRANSPORT = {
+export const TRANSPORT = {
   timeout: REQUEST_TIMEOUT_MS,
   retryConfig: { noResponseRetries: 0, maxRetryDelay: 5_000 },
 };

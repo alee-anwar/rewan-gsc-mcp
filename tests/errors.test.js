@@ -29,10 +29,10 @@ async function messageFromGoogle(status) {
   }
 }
 
-test('403 explains how to add the service account', async () => {
+test('403 explains which account needs access', async () => {
   const msg = await messageFromGoogle(403);
   assert.match(msg, /^Error 403: Permission denied/);
-  assert.match(msg, /Fix: add the service account as a Restricted user/);
+  assert.match(msg, /Fix: make sure the service account, or the Google account you signed in with, is a user/);
 });
 
 test('404 explains how to fix site_url', async () => {
@@ -60,7 +60,7 @@ test('a refused key (OAuth error from the token endpoint) gets the key hint, not
       response: { status: 400, data: { error, error_description: 'robot-account@example-project.iam.gserviceaccount.com' } },
     });
     const msg = toUserMessage(err);
-    assert.match(msg, /^Google refused the service account key\. Fix: .*new JSON key.*clock/, error);
+    assert.match(msg, /^Google refused the service account key or sign-in\. Fix: .*new JSON key.*npm run login.*clock/, error);
     assert.doesNotMatch(msg, /iam\.gserviceaccount\.com|Invalid JWT/);
   }
 });

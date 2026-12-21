@@ -9,7 +9,7 @@ const INSPECTOR = '@modelcontextprotocol/inspector@2.20.0';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const server = path.join(root, 'src', 'index.js');
 
-const envArgs = ['GOOGLE_APPLICATION_CREDENTIALS', 'GSC_SITE_URL']
+const envArgs = ['GOOGLE_APPLICATION_CREDENTIALS', 'GSC_OAUTH_CLIENT', 'GSC_OAUTH_TOKEN', 'GSC_SITE_URL']
   .filter((key) => process.env[key])
   .flatMap((key) => ['-e', `${key}=${process.env[key]}`]);
 
