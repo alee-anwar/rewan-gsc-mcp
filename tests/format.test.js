@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inspectUrl } from '../src/tools/inspectUrl.js';
+import { REQUEST_TIMEOUT_MS } from '../src/auth.js';
+import { INSPECT_TIMEOUT_MS, inspectUrl } from '../src/tools/inspectUrl.js';
 import { listSitemaps } from '../src/tools/listSitemaps.js';
 import { listSites } from '../src/tools/listSites.js';
 import { formatRow, searchAnalytics } from '../src/tools/searchAnalytics.js';
@@ -84,6 +85,8 @@ test('inspect_url keeps the key fields and adds optional verdicts only when pres
       referringUrls: ['https://elsewhere.com'],
     },
     richResultsResult: { verdict: 'PASS', detectedItems: [{ richResultType: 'FAQ' }] },
+    // What Google sends now that its mobile usability report is retired.
+    mobileUsabilityResult: { verdict: 'VERDICT_UNSPECIFIED' },
   };
   const client = mockClient({ data: { 'urlInspection.index.inspect': { inspectionResult } } });
   const out = await inspectUrl.run({ url: 'https://example.com/a' }, { client, defaultSite: 'sc-domain:example.com' });
@@ -91,9 +94,16 @@ test('inspect_url keeps the key fields and adds optional verdicts only when pres
   assert.equal(out.coverage_state, 'Submitted and indexed');
   assert.equal(out.google_canonical, 'https://example.com/a');
   assert.deepEqual(out.rich_results, { verdict: 'PASS', detected: ['FAQ'] });
-  assert.equal('mobile_usability' in out, false);
+  assert.equal('mobile_usability' in out, false, 'the retired mobile usability field is left out');
   assert.equal('referringUrls' in out, false);
   assert.deepEqual(client.calls[0].params, {
     requestBody: { inspectionUrl: 'https://example.com/a', siteUrl: 'sc-domain:example.com' },
   });
+});
+
+test('inspect_url gets a longer timeout than the other calls, still inside the call limit', async () => {
+  const client = mockClient();
+  await inspectUrl.run({ url: 'https://example.com/a' }, { client, defaultSite: 'sc-domain:example.com' });
+  assert.deepEqual(client.calls[0].options, { timeout: INSPECT_TIMEOUT_MS });
+  assert.ok(INSPECT_TIMEOUT_MS > REQUEST_TIMEOUT_MS && INSPECT_TIMEOUT_MS < 45_000);
 });

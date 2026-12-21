@@ -2,8 +2,9 @@
 // or throws the given error, so tests never touch the network.
 export function mockClient({ data = {}, error } = {}) {
   const calls = [];
-  const method = (name) => async (params) => {
-    calls.push({ name, params });
+  // `options` is the optional second argument googleapis methods take, such as a timeout.
+  const method = (name) => async (params, options) => {
+    calls.push({ name, params, options });
     if (error) throw error;
     return { data: data[name] ?? {} };
   };

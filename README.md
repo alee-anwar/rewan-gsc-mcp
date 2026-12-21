@@ -10,7 +10,7 @@ Four tools, all read only:
 |---|---|
 | `list_sites` | Properties the server can read, with the permission level |
 | `search_analytics` | Clicks, impressions, CTR (percent, 2 decimals) and position (1 decimal), grouped by query, page, country, device or date, with optional filters |
-| `inspect_url` | Index status, coverage, last crawl, Google and user canonical, mobile usability and rich results verdicts when present |
+| `inspect_url` | Index status, coverage, last crawl, Google and user canonical, and the rich results verdict when present |
 | `list_sitemaps` | Sitemaps with last submitted and downloaded times, errors and warnings |
 
 It cannot submit, delete or change anything: the only OAuth scope it asks for is `webmasters.readonly`, and there is no code for write calls.
